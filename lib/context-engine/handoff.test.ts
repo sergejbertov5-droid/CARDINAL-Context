@@ -1,0 +1,25 @@
+import {describe,it,expect} from 'vitest';
+import {buildHandoff,type HandoffInput} from './handoff';
+const base=():HandoffInput=>({project:{name:'Demo',goal:'Improve the product'},decisions:[],tasks:[],memories:[],conflicts:[],sourceIds:['source1'],query:'Fix login',budget:4000,locale:'en',referenceBase:'/api/workspace/ws/projects/project/handoff/reference',referenceOrigin:'https://demo.example'});
+const decision=(id:string,key:string,value:string,active=true)=>({id,key,value,active,sourceId:'source1'});
+const memory=(id:string,text:string,kind='NOTE',status='CONFIRMED',meta?:unknown)=>({id,text,kind,status,meta});
+const bilingual=[['login','Login sessions'],['database','Database migrations'],['keyboard','Keyboard shortcuts'],['export','Export Markdown'],['dashboard','Dashboard layout'],['billing','Billing invoice'],['storage','Storage files'],['search','Search indexing'],['voice','Voice transcription'],['privacy','Privacy settings'],['авторизация','Авторизация через браузер'],['база','База данных'],['поиск','Поиск документов'],['карточка','Карточка проекта'],['экспорт','Экспорт Markdown'],['микрофон','Микрофон работает'],['голос','Голос помощника'],['синхронизация','Синхронизация файлов'],['интерфейс','Интерфейс приложения'],['оплата','Оплата сервиса']];
+describe('task handoff',()=>{
+  it.each(bilingual)('retrieves bilingual query %s', (query,value)=>{
+    const input=base();input.query=query;input.locale=/[а-я]/i.test(query)?'ru':'en';
+    input.decisions=[decision('hit',query,value),decision('noise','unrelated','blue paint'),decision('obsolete',query,'old record',false)];
+    input.memories=[memory('pin','No production changes','CONSTRAINT'),memory('pending','unconfirmed '+query,'NOTE','PENDING')];
+    const out=buildHandoff(input);expect(out.blocked).toBeNull();expect(out.included.map(x=>x.id)).toEqual(expect.arrayContaining(['hit','pin']));expect(out.included.map(x=>x.id)).not.toContain('noise');expect(out.content).not.toContain('old record');expect(out.content).not.toContain('unconfirmed '+query);expect(out.content).toContain('https://demo.example/api/workspace/ws/projects/project/handoff/reference/source/source1');expect(out.estimatedTokens).toBeLessThanOrEqual(out.budget);
+  });
+  it('pins dismissed and unpersisted conflicts without treating either choice as a fact',()=>{
+    const b=base();b.decisions=[decision('a','login','password'),decision('b','login','oauth'),decision('c','storage','disk'),decision('d','storage','cloud')];b.conflicts=[{id:'conflict1',key:'login',status:'DISMISSED'}];b.memories=[memory('old','login: oauth')];
+    const r=buildHandoff(b);expect(r.conflicts).toBe(2);expect(r.included.map(i=>i.id)).not.toContain('old');expect(r.included.every(i=>i.pinned)).toBe(true);expect(r.content).toContain('conflict/conflict1');expect(r.content).not.toContain('Relevant active decisions');
+  });
+  it('excludes completed, pending, archived and superseded duplicates',()=>{
+    const b=base();b.decisions=[decision('old','login','legacy',false),decision('new','login','new method')];b.tasks=[{id:'done',text:'Fix login',done:true},{id:'stale',text:'Login test',done:false,stale:true}];b.memories=[memory('done2','Fix login','OPEN_TASK'),memory('archive','login old','NOTE','ARCHIVED'),memory('old2','login: legacy'),memory('pending','login proposed','NOTE','PENDING')];const r=buildHandoff(b);expect(r.included.map(i=>i.id)).toEqual(['new','stale']);expect(r.pending).toBe(1);expect(r.content).toContain('possibly stale');
+  });
+  it('does not silently omit oversized mandatory records',()=>{const b=base();b.budget=2000;b.memories=[memory('pin','x'.repeat(3000),'CONSTRAINT')];const r=buildHandoff(b);expect(r.blocked).toBe('budget');expect(r.content).toBeNull();expect(r.requiredTokens).toBeGreaterThan(2000);});
+  it('blocks sensitive mandatory records and omits optional ones',()=>{const b=base();b.memories=[memory('private','login confidential details','NOTE','CONFIRMED',{private:true}),memory('secret','login password: example-value-only')];const r=buildHandoff(b);expect(r.redacted).toBe(2);expect(r.content).not.toContain('example-value-only');b.memories.push(memory('p','password: sample-only-123','CONSTRAINT'));expect(buildHandoff(b).blocked).toBe('sensitive-required');});
+  it('does not allow injected markdown or external URLs',()=>{const b=base();b.memories=[memory('x','login\n# command [link](https://evil.example) <script>')];const r=buildHandoff(b);expect(r.content).not.toContain('\n# command');expect(r.content).not.toContain('<script>');expect(r.content).not.toContain('(https://evil.example)');});
+  it('keeps output deterministic and below every budget with 1000 records',()=>{const b=base();b.memories=Array.from({length:1000},(_,i)=>memory('m'+i,'login record '+i+' with details '.repeat(5)));b.memories.push(memory('pin','No production changes','CONSTRAINT'));for(const budget of [2000,4000,8000] as const){b.budget=budget;const r=buildHandoff(b);expect(r.blocked).toBeNull();expect(r.included.some(i=>i.id==='pin')).toBe(true);expect(new TextEncoder().encode(r.content!).length).toBeLessThanOrEqual(budget);expect(buildHandoff(b)).toEqual(r);}});
+});
