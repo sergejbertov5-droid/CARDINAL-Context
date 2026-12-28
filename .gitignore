@@ -1,0 +1,44 @@
+# --- Secrets / environment (never commit) ---
+.env
+.env.*
+!.env.example
+.env.production
+.env.production.bak-*
+
+# --- Dependencies / build output ---
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+.nyc_output/
+
+# --- TypeScript / tooling caches ---
+*.tsbuildinfo
+.turbo/
+
+# --- Test artifacts (E2E) ---
+test-results/
+playwright-report/
+tests/e2e/.e2e-signup.lock
+tests/e2e/.e2e-signup.lock.*
+
+# --- Local data / scratch ---
+*.log
+.DS_Store
+*.sqlite
+*.sqlite-journal
+data/
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+.tunnel-key
+
+# --- IDE ---
+.idea/
+.vscode/
+
+# --- Railway / deploy scratch ---
+.railway/
