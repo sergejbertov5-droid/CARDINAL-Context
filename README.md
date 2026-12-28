@@ -4,7 +4,14 @@ A bilingual project-memory application for moving verified project context betwe
 
 ## Full source package
 
-This repository presents selected source files for review. The complete, tested 99-file source tree and SHA-256 manifest are in [CARDINAL-Context-Smart-Handoff-Hardened-source.zip](CARDINAL-Context-Smart-Handoff-Hardened-source.zip). Download that file and extract it before running the application; the partial root tree is not a standalone runnable checkout.
+This repository contains the complete 99-file application source tree, including Next.js routes, components, services, PostgreSQL schema and migrations, and tests. The runnable checkout was independently cloned without account credentials and compared with the original [source manifest](SOURCE-MANIFEST.json): every application source/configuration file matches its original SHA-256; only this README has been updated for publication.
+
+```sh
+git clone https://github.com/sergejbertov5-droid/CARDINAL-Context.git
+cd CARDINAL-Context
+```
+
+Alternatively, download the exact archived source in [CARDINAL-Context-Smart-Handoff-Hardened-source.zip](CARDINAL-Context-Smart-Handoff-Hardened-source.zip). It is retained as a verified backup, not required for the Git checkout.
 
 Archive SHA-256: `f7538ec040840e8f5f870c65580ccb339dc4c5e8164d2f4430801d1fd712befd`. The verified archive passed Gitleaks 8.24.3 (zero findings), 94/94 unit tests, TypeScript, production build with an explicit secret, and 2/2 real Firefox E2E tests against disposable PostgreSQL.
 
