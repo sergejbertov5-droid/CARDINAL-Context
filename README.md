@@ -2,6 +2,20 @@
 
 A bilingual project-memory application for moving verified project context between people and AI assistants. Built with Next.js, TypeScript, PostgreSQL, Prisma and Better Auth.
 
+## Full source package
+
+This repository presents selected source files for review. The complete, tested 99-file source tree and SHA-256 manifest are in [CARDINAL-Context-Smart-Handoff-Hardened-source.zip](CARDINAL-Context-Smart-Handoff-Hardened-source.zip). Download that file and extract it before running the application; the partial root tree is not a standalone runnable checkout.
+
+Archive SHA-256: `f7538ec040840e8f5f870c65580ccb339dc4c5e8164d2f4430801d1fd712befd`. The verified archive passed Gitleaks 8.24.3 (zero findings), 94/94 unit tests, TypeScript, production build with an explicit secret, and 2/2 real Firefox E2E tests against disposable PostgreSQL.
+
+```sh
+# After downloading the exact source archive:
+unzip CARDINAL-Context-Smart-Handoff-Hardened-source.zip
+cd cardinal-context
+```
+
+Follow Local development below and supply your own environment values. This is a source release candidate, not a live deployment.
+
 ## Smart Handoff
 
 Open a project → **Export** → **Smart Handoff**. Describe the next task and choose 2k, 4k or 8k context budget. A deterministic compiler selects relevant active decisions, confirmed memory and open tasks, preserves mandatory constraints and unresolved conflicts, and attaches authenticated record/source links. The preview, clipboard copy and Markdown download are the same document. No model or external AI service is called by this feature.
