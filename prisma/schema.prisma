@@ -1,0 +1,406 @@
+// CARDINAL CONTEXT — database schema
+// better-auth core models + domain models.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- better-auth core ----------
+
+model User {
+  id             String            @id @default(cuid())
+  name           String
+  email          String            @unique
+  emailVerified  Boolean           @default(false)
+  image          String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  // better-auth admin plugin
+  role           String?
+  banned         Boolean           @default(false)
+  banReason      String?
+  banExpires     DateTime?
+  sessions       Session[]
+  accounts       Account[]
+  roles          AdminUser[]
+  memberships    WorkspaceMember[]
+  apiCredentials ApiCredential[]
+  mcpTokens      McpToken[]
+  auditLogs      AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // better-auth admin plugin (impersonation support)
+  impersonatedBy String?
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  accessTokenExpiresAt  DateTime?
+  refreshToken          String?
+  refreshTokenExpiresAt DateTime?
+  idToken               String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  // better-auth (OAuth scopes)
+  scope                 String?
+
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// better-auth admin plugin
+
+model Role {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  permissions String[]    @default([])
+  users       AdminUser[]
+}
+
+model AdminUser {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+// ---------- Domain: workspaces & membership ----------
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Workspace {
+  id             String            @id @default(cuid())
+  name           String
+  slug           String            @unique
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  members        WorkspaceMember[]
+  projects       Project[]
+  subscription   Subscription?
+  payments       Payment[]
+  usage          UsageRecord[]
+  apiCredentials ApiCredential[]
+  mcpTokens      McpToken[]
+  auditLogs      AuditLog[]
+}
+
+model WorkspaceMember {
+  id          String     @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        MemberRole @default(MEMBER)
+  joinedAt    DateTime   @default(now())
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+// ---------- Domain: projects & memory ----------
+
+model Project {
+  id          String          @id @default(cuid())
+  name        String
+  goal        String          @default("")
+  notes       String          @default("")
+  mcpEnabled  Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  workspaceId String
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdById String?
+  decisions   Decision[]
+  tasks       Task[]
+  sources     ContextSource[]
+  memory      MemoryEntry[]
+  conflicts   Conflict[]
+  snapshots   Snapshot[]
+
+  @@index([workspaceId])
+  @@index([id, updatedAt])
+}
+
+model ContextSource {
+  id        String   @id @default(cuid())
+  projectId String
+  title     String
+  platform  String   @default("unknown")
+  text      String
+  sizeBytes Int      @default(0)
+  sha256    String?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([projectId, sha256])
+}
+
+model Decision {
+  id           String   @id @default(cuid())
+  projectId    String
+  sourceId     String?
+  key          String
+  value        String
+  active       Boolean  @default(true)
+  supersededBy String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, key])
+  @@index([projectId, active])
+}
+
+model Task {
+  id         String    @id @default(cuid())
+  projectId  String
+  sourceId   String?
+  text       String
+  done       Boolean   @default(false)
+  // Detected by the Conflict Detection Engine: an open task that was not
+  // confirmed in a newer import. It is NOT assumed to be completed.
+  stale      Boolean   @default(false)
+  staleSince DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, done])
+  @@index([projectId, text])
+}
+
+enum MemoryKind {
+  GOAL
+  STACK
+  ARCHITECTURE
+  REQUIREMENT
+  CONSTRAINT
+  COMPLETED_TASK
+  OPEN_TASK
+  ERROR
+  CONTRADICTION
+  OPEN_QUESTION
+  NEXT_ACTION
+  NOTE
+}
+
+enum MemoryStatus {
+  PENDING // proposed, awaiting user confirmation
+  CONFIRMED
+  ARCHIVED
+}
+
+model MemoryEntry {
+  id        String       @id @default(cuid())
+  projectId String
+  kind      MemoryKind
+  text      String
+  status    MemoryStatus @default(PENDING)
+  sourceId  String?
+  versionId String? // Snapshot that produced this entry
+  meta      Json?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, kind])
+  @@index([projectId, status])
+}
+
+enum ConflictStatus {
+  OPEN
+  RESOLVED_FIRST
+  RESOLVED_NEW
+  MERGED
+  DISMISSED
+}
+
+model Conflict {
+  id         String         @id @default(cuid())
+  projectId  String
+  key        String
+  values     Json // array of { decisionId, value, sourceId, at }
+  status     ConflictStatus @default(OPEN)
+  resolution String?
+  resolvedAt DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, key])
+  @@index([projectId, status])
+}
+
+model Snapshot {
+  id        String   @id @default(cuid())
+  projectId String
+  label     String
+  data      Json // full project memory state at this version
+  versionNo Int
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, versionNo])
+  @@index([projectId, createdAt])
+}
+
+// ---------- Domain: billing ----------
+
+enum PlanTier {
+  FREE
+  PRO
+  TEAM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  workspaceId      String             @unique
+  plan             PlanTier           @default(FREE)
+  status           SubscriptionStatus @default(ACTIVE)
+  currentPeriodEnd DateTime
+  canceledAt       DateTime?
+  providerRef      String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  payments         Payment[]
+
+  @@index([plan, status])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  workspaceId    String
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  provider       String // test | ykassa | cloudpayments | stripe
+  providerRef    String?
+  amountCents    Int
+  currency       String        @default("RUB")
+  description    String
+  status         String        @default("pending") // pending | succeeded | failed | refunded | canceled
+  idempotencyKey String?
+  raw            Json?
+  createdAt      DateTime      @default(now())
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([provider, providerRef])
+  @@index([idempotencyKey])
+}
+
+// ---------- Domain: usage & credentials ----------
+
+model UsageRecord {
+  id          String    @id @default(cuid())
+  workspaceId String
+  projectId   String?
+  day         DateTime  @default(now())
+  aiCalls     Int       @default(0)
+  tokensIn    Int       @default(0)
+  tokensOut   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, day])
+}
+
+model ApiCredential {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  provider       String // openai | anthropic | google | custom
+  label          String
+  keyEncrypted   String // AES-256-GCM, base64(iv|tag|cipher)
+  keyFingerprint String
+  baseUrl        String?  // custom endpoint for "custom" (and optional override)
+  model          String?  // explicit model; provider default otherwise
+  isDefault      Boolean   @default(false)
+  consentToShare Boolean   @default(false)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, provider])
+  @@index([keyFingerprint])
+}
+
+// ---------- Domain: MCP access ----------
+
+model McpToken {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  label       String
+  tokenHash   String    @unique
+  scopes      String[] // e.g. ["project:abc123:rw"]
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------- Domain: audit ----------
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  workspaceId String?
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  ip          String?
+  metadata    Json?
+  createdAt   DateTime   @default(now())
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([action, createdAt])
+}
